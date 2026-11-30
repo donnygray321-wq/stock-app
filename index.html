@@ -1433,7 +1433,7 @@
   const patternsState = {
     active: new Set(['Mega Cap', 'Technology']),
     results: [], scannedCount: 0, progress: 0, running: false, error: '',
-    expanded: null
+    expanded: null, bounceOnly: false
   };
 
   // Returns per-metric weights (0–1) derived from winners_data, or equal weights if none
@@ -1576,10 +1576,24 @@
         ${s.running ? `<div class="progress-bar" style="margin-top:8px"><div class="progress-fill" id="patterns-pb" style="width:${s.progress}%"></div></div>` : ''}
       </div>
       ${s.error ? `<div class="error">⚠ ${esc(s.error)}</div>` : ''}
-      ${s.results.length > 0 ? `
+      ${s.results.length > 0 ? (() => {
+        const bounceCount = s.results.filter(r => r.bounceSetup).length;
+        const filtered = s.bounceOnly ? s.results.filter(r => r.bounceSetup) : s.results;
+        return `
+        <div class="card" style="padding:12px 16px">
+          <button class="btn btn-sm ${s.bounceOnly ? '' : 'btn-ghost'}"
+            style="${s.bounceOnly ? 'background:var(--accent2);color:#fff' : ''}"
+            onclick="patternsState.bounceOnly = !patternsState.bounceOnly; render()">
+            ⚡ Bounce setups only
+          </button>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:8px">
+            ${bounceCount} found · RSI &lt; 30 + lower Donchian touch
+          </span>
+        </div>
         <div class="card">
-          <div class="card-title">Pattern Matches — ${s.results.length} of ${s.scannedCount} scanned</div>
-          ${s.results.map((r, i) => {
+          <div class="card-title">Pattern Matches — ${filtered.length}${s.bounceOnly ? ` bounce` : ''} of ${s.scannedCount} scanned</div>
+          ${filtered.length === 0 ? `<div class="info">No bounce setups in this scan</div>` : ''}
+          ${filtered.map((r, i) => {
             const isOpen = s.expanded === r.ticker;
             const matchColor = r.matchPct >= 70 ? 'var(--green)' : r.matchPct >= 45 ? 'var(--yellow)' : 'var(--muted)';
             const perMetricWeights = METRIC_KEYS.map(k => ({
@@ -1590,7 +1604,7 @@
               contributed: r.metrics[k] ? Math.round(weights[k] * 100) : 0,
             }));
             return `
-            <div style="border-bottom:${i < s.results.length-1 ? '1px solid var(--border)' : 'none'}">
+            <div style="border-bottom:${i < filtered.length-1 ? '1px solid var(--border)' : 'none'}">
               <div style="padding:10px 0;cursor:pointer" onclick="patternsExpand('${esc(r.ticker)}')">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
                   <div style="display:flex;align-items:center;gap:10px">
@@ -1599,6 +1613,7 @@
                       : i === 2 ? '<span class="rank-bronze">🥉</span>'
                       : `<span style="font-family:var(--mono);color:var(--muted);font-size:12px">#${i+1}</span>`}
                     <span style="font-size:15px;font-weight:800;color:var(--accent)">${esc(r.ticker)}</span>
+                    ${r.bounceSetup ? `<span title="Bounce setup: RSI < 30 + lower Donchian touch" style="font-size:10px;font-weight:700;color:#60a5fa;background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.4);border-radius:5px;padding:2px 6px">⚡</span>` : ''}
                     <span style="font-family:var(--mono);font-size:13px">$${fmt(r.price)}</span>
                     <span class="chg ${r.price >= r.prevClose ? 'pos' : 'neg'}">
                       ${r.price >= r.prevClose ? '▲' : '▼'}${Math.abs(pct(r.price, r.prevClose))}%
@@ -1649,7 +1664,8 @@
               </div>` : ''}
             </div>`;
           }).join('')}
-        </div>` : ''}`;
+        </div>`;
+      })() : ''}`;
 
     return `
       <div class="header"><h1>Pattern Lab</h1>${hasWinners ? `<span>${raw.length} winner setups</span>` : ''}</div>
