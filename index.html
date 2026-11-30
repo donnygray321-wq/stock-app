@@ -131,6 +131,10 @@
       0%, 100% { box-shadow: 0 0 28px rgba(245,158,11,.25), inset 0 0 24px rgba(245,158,11,.06); }
       50%       { box-shadow: 0 0 42px rgba(245,158,11,.45), inset 0 0 32px rgba(245,158,11,.12); }
     }
+    @keyframes bounceGlow {
+      0%, 100% { box-shadow: 0 0 28px rgba(59,130,246,.28), inset 0 0 24px rgba(59,130,246,.06); }
+      50%       { box-shadow: 0 0 42px rgba(59,130,246,.48), inset 0 0 32px rgba(59,130,246,.12); }
+    }
 
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .stat-box { background: var(--surface2); border-radius: 8px; padding: 12px; text-align: center; }
@@ -485,6 +489,11 @@
     const obvArr     = calcOBV(closes, vols);
     const obvSma20   = sma(obvArr, 20);
 
+    // Donchian Channel (20) — lower line is the lowest low over the window
+    const DONCH_N   = 20;
+    const donchLow  = Math.min(...lows.slice(Math.max(0, i - DONCH_N + 1), i + 1));
+    const donchHigh = Math.max(...highs.slice(Math.max(0, i - DONCH_N + 1), i + 1));
+
     // ── Scalar values at current bar ────────────────────────────────────────
     const price  = closes[i];
     const vol20  = vols.slice(Math.max(0, i - 20), i).reduce((a, b) => a + b, 0) / Math.min(20, i);
@@ -595,6 +604,11 @@
     }));
     const catScore = catScores.filter(c => c.isGreen).length;
 
+    // ── Bounce Setup — RSI(14) < 30 AND price touching the lower Donchian line ─
+    const rsiOversold = rsi14Arr[i] != null && rsi14Arr[i] < 30;
+    const donchTouch  = donchLow != null && lows[i] <= donchLow * 1.01; // within 1% of 20-bar low
+    const bounceSetup = rsiOversold && donchTouch;
+
     const values = {
       rsi14Val:  rsi14Arr[i]?.toFixed(1),
       rsi7Val:   rsi7Arr[i]?.toFixed(1),
@@ -609,9 +623,13 @@
       wk52High:  wk52High?.toFixed(2),
       volRatio:  vol20 > 0 ? (vols[i] / vol20 * 100).toFixed(0) + "%" : "N/A",
       dist200Val: dist200Pct?.toFixed(1),
+      rsiOsVal:  rsi14Arr[i]?.toFixed(1),
+      donchLowVal:  donchLow?.toFixed(2),
+      donchHighVal: donchHigh?.toFixed(2),
     };
 
-    return { metrics, score, catScore, catScores, values, price, prevClose: closes[i - 1] };
+    return { metrics, score, catScore, catScores, values, price, prevClose: closes[i - 1],
+             rsiOversold, donchTouch, bounceSetup };
   }
 
   // ── HELPERS ───────────────────────────────────────────────────────────────────
@@ -766,6 +784,55 @@
     return ''; // 0–1 green — stay silent
   }
 
+  // ── Bounce Setup badge — RSI(14) < 30 + lower Donchian touch ──────────────────
+  function BounceBadge(r) {
+    if (!r) return '';
+    const rsiTxt   = r.values?.rsiOsVal != null ? `RSI ${r.values.rsiOsVal}` : 'RSI';
+    const donchTxt = r.values?.donchLowVal != null ? `Donchian low $${r.values.donchLowVal}` : 'Donchian low';
+
+    if (r.bounceSetup) return `
+      <div style="
+        background: linear-gradient(135deg, rgba(59,130,246,.2) 0%, rgba(59,130,246,.08) 100%);
+        border: 1.5px solid rgba(59,130,246,.7);
+        border-radius: 14px; padding: 16px 18px; margin-bottom: 12px;
+        box-shadow: 0 0 28px rgba(59,130,246,.28), inset 0 0 24px rgba(59,130,246,.06);
+        animation: bounceGlow 2.4s ease-in-out infinite;
+      ">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+          <span style="font-size:24px;line-height:1">⚡</span>
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#60a5fa;letter-spacing:.03em;text-shadow:0 0 12px rgba(59,130,246,.5)">
+              BOUNCE SETUP
+            </div>
+            <div style="font-size:11px;font-family:var(--mono);color:rgba(96,165,250,.8);margin-top:1px">
+              Oversold &amp; sitting on the lower Donchian line
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <div style="background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.4);border-radius:6px;padding:5px 10px;font-family:var(--mono);font-size:10px;color:#60a5fa">✓ ${esc(rsiTxt)} &lt; 30</div>
+          <div style="background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.4);border-radius:6px;padding:5px 10px;font-family:var(--mono);font-size:10px;color:#60a5fa">✓ Touching ${esc(donchTxt)}</div>
+        </div>
+      </div>`;
+
+    if (r.rsiOversold || r.donchTouch) {
+      const got  = r.rsiOversold ? `RSI ${esc(r.values?.rsiOsVal ?? '')} &lt; 30` : 'Lower Donchian touch';
+      const miss = r.rsiOversold ? 'Donchian low touch' : 'RSI &lt; 30';
+      return `
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+          padding:11px 14px;margin-bottom:12px;display:flex;align-items:center;gap:12px">
+          <span style="font-size:18px;opacity:.4">⚡</span>
+          <div>
+            <div style="font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)">Bounce Setup — 1 / 2</div>
+            <div style="font-size:11px;font-family:var(--mono);color:var(--muted);margin-top:2px">
+              Have <span style="color:var(--text)">${got}</span> · need <span style="color:var(--text)">${miss}</span>
+            </div>
+          </div>
+        </div>`;
+    }
+    return '';
+  }
+
   function Spinner() {
     return `<div class="loading"><div class="spin"></div><span>Loading…</span></div>`;
   }
@@ -792,7 +859,7 @@
   const top10State = {
     active: new Set(['Mega Cap']),
     results: [], scannedCount: 0, progress: 0, running: false, error: '',
-    minPrice: '', maxPrice: ''
+    minPrice: '', maxPrice: '', bounceOnly: false
   };
 
   const winnersState = {
@@ -884,6 +951,7 @@
           ${CatBar(r.catScores)}
           <button class="btn btn-sm" style="margin-top:12px" onclick="scannerMarkPurchased()">Mark as Purchased</button>
         </div>
+        ${BounceBadge(r)}
         ${GoldenTrio(r.metrics)}
         <div class="card">
           <div class="card-title">Metric Breakdown</div>
@@ -1146,11 +1214,13 @@
       ${s.results.length > 0 ? (() => {
         const minP = parseFloat(s.minPrice);
         const maxP = parseFloat(s.maxPrice);
+        const bounceCount = s.results.filter(r => r.bounceSetup).length;
         const filtered = s.results.filter(r =>
           (isNaN(minP) || r.price >= minP) &&
-          (isNaN(maxP) || r.price <= maxP)
+          (isNaN(maxP) || r.price <= maxP) &&
+          (!s.bounceOnly || r.bounceSetup)
         );
-        const hasFilter = !isNaN(minP) || !isNaN(maxP);
+        const hasFilter = !isNaN(minP) || !isNaN(maxP) || s.bounceOnly;
         return `
         <div class="card" style="padding:12px 16px">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1165,16 +1235,26 @@
               <input class="input" type="number" placeholder="Max" min="0" style="max-width:90px;padding:6px 10px;font-size:13px"
                 value="${esc(s.maxPrice)}"
                 oninput="top10State.maxPrice = this.value; render()">
-              ${hasFilter ? `<button class="btn btn-sm btn-ghost" onclick="top10State.minPrice='';top10State.maxPrice='';render()">Clear</button>` : ''}
+              ${(!isNaN(minP) || !isNaN(maxP)) ? `<button class="btn btn-sm btn-ghost" onclick="top10State.minPrice='';top10State.maxPrice='';render()">Clear</button>` : ''}
             </div>
             <span style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto">
               ${hasFilter ? `${filtered.length} of ${s.results.length} shown` : `${s.results.length} results`}
             </span>
           </div>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+            <button class="btn btn-sm ${s.bounceOnly ? '' : 'btn-ghost'}"
+              style="${s.bounceOnly ? 'background:var(--accent2);color:#fff' : ''}"
+              onclick="top10State.bounceOnly = !top10State.bounceOnly; render()">
+              ⚡ Bounce setups only
+            </button>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:8px">
+              ${bounceCount} found · RSI &lt; 30 + lower Donchian touch
+            </span>
+          </div>
         </div>
         <div class="card">
           <div class="card-title">Top Results — ranked by signal score</div>
-          ${filtered.length === 0 ? `<div class="info">No stocks match the price filter</div>` : ''}
+          ${filtered.length === 0 ? `<div class="info">No stocks match the current filters</div>` : ''}
           ${filtered.map((r, i) => `
             <div style="border-bottom:${i < filtered.length - 1 ? '1px solid var(--border)' : 'none'};padding:12px 0">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -1184,6 +1264,7 @@
                     : i === 2 ? '<span class="rank-bronze">🥉</span>'
                     : `<span style="font-family:var(--mono);color:var(--muted)">#${i+1}</span>`}
                   <span style="font-size:16px;font-weight:800;color:var(--accent)">${esc(r.ticker)}</span>
+                  ${r.bounceSetup ? `<span title="Bounce setup: RSI < 30 + lower Donchian touch" style="font-size:11px;font-weight:700;color:#60a5fa;background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.4);border-radius:5px;padding:2px 6px">⚡ BOUNCE</span>` : ''}
                   <span style="font-family:var(--mono);font-size:13px">$${fmt(r.price)}</span>
                   <span class="chg ${r.price >= r.prevClose ? 'pos' : 'neg'}">
                     ${r.price >= r.prevClose ? '▲' : '▼'}${Math.abs(pct(r.price, r.prevClose))}%
